@@ -1,29 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
-set -x
 
 run_pair() {
-    echo
-    echo "=== cargo build $* ==="
+    echo "=== cargo build and test $* ==="
     cargo build "$@"
-    echo "=== cargo test  $* ==="
-    cargo test  "$@"
+    cargo test "$@"
 }
 
-# 1) default (std)
-run_pair
-
-# 2) no_std
 run_pair --no-default-features
+for features in alloc serde alloc,serde; do
+    run_pair --no-default-features --features "$features"
+done
 
-# 3) alloc only
-run_pair --no-default-features --features alloc
-
-# 4) serde only
-run_pair --no-default-features --features serde
-
-# 5) alloc + serde
-run_pair --no-default-features --features alloc,serde
-
-# 6) all features
+run_pair
+run_pair --features alloc
+run_pair --features serde
 run_pair --all-features

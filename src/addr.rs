@@ -1,25 +1,13 @@
-#[cfg(all(not(feature = "std"), feature = "alloc"))]
-extern crate alloc;
-
-#[cfg(all(not(feature = "std"), feature = "alloc"))]
-use alloc::format;
-
-use crate::error::ParseMacAddrError;
+use crate::ParseMacAddrError;
+#[cfg(any(feature = "std", feature = "alloc"))]
+use alloc::string::{String, ToString};
 use core::fmt;
 use core::str::FromStr;
 
-#[cfg(feature = "serde")]
-use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
-
-#[cfg(all(feature = "alloc", not(feature = "std")))]
-use alloc as alloc_mod;
-#[cfg(feature = "std")]
-use std as alloc_mod;
-
-#[cfg(any(feature = "std", feature = "alloc"))]
-use alloc_mod::string::String;
-
-/// 48-bit MAC address (IEEE EUI-48).
+/// A 48-bit MAC address (EUI-48).
+///
+/// The public `repr(C)` fields are 6 consecutive bytes in display order,
+/// with alignment one. [`Self::octets`] copies them and [`AsRef`] borrows them.
 #[repr(C)]
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Hash, Default, Debug)]
 pub struct MacAddr(pub u8, pub u8, pub u8, pub u8, pub u8, pub u8);
@@ -27,13 +15,13 @@ pub struct MacAddr(pub u8, pub u8, pub u8, pub u8, pub u8, pub u8);
 impl MacAddr {
     /// Constructs a new [`MacAddr`] from six octets.
     #[inline]
-    pub fn new(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8) -> MacAddr {
+    pub const fn new(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8) -> MacAddr {
         MacAddr(a, b, c, d, e, f)
     }
 
     /// Constructs from a `[u8; 6]` array.
     #[inline]
-    pub fn from_octets(octets: [u8; 6]) -> MacAddr {
+    pub const fn from_octets(octets: [u8; 6]) -> MacAddr {
         MacAddr(
             octets[0], octets[1], octets[2], octets[3], octets[4], octets[5],
         )
@@ -41,7 +29,7 @@ impl MacAddr {
 
     /// Returns the 6 octets backing this address.
     #[inline]
-    pub fn octets(&self) -> [u8; 6] {
+    pub const fn octets(&self) -> [u8; 6] {
         [self.0, self.1, self.2, self.3, self.4, self.5]
     }
 
@@ -49,42 +37,44 @@ impl MacAddr {
     #[cfg(any(feature = "std", feature = "alloc"))]
     #[inline]
     pub fn address(&self) -> String {
-        format!(
-            "{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
-            self.0, self.1, self.2, self.3, self.4, self.5
-        )
+        self.to_string()
     }
 
     /// Returns the all-zeros address.
     #[inline]
-    pub fn zero() -> MacAddr {
+    pub const fn zero() -> MacAddr {
         MacAddr(0, 0, 0, 0, 0, 0)
     }
 
     /// Returns the broadcast address (`ff:ff:ff:ff:ff:ff`).
     #[inline]
-    pub fn broadcast() -> MacAddr {
+    pub const fn broadcast() -> MacAddr {
         MacAddr(0xff, 0xff, 0xff, 0xff, 0xff, 0xff)
     }
 
-    /// Parses a fixed-width hex string (`xx:xx:xx:xx:xx:xx`).
-    #[inline]
-    pub fn from_hex_format(hex_mac_addr: &str) -> MacAddr {
-        if hex_mac_addr.len() != 17 {
-            return MacAddr::zero();
-        }
-        let mut fields = hex_mac_addr.split(':');
-        let o1 = u8::from_str_radix(fields.next().unwrap_or_default(), 16).unwrap_or(0);
-        let o2 = u8::from_str_radix(fields.next().unwrap_or_default(), 16).unwrap_or(0);
-        let o3 = u8::from_str_radix(fields.next().unwrap_or_default(), 16).unwrap_or(0);
-        let o4 = u8::from_str_radix(fields.next().unwrap_or_default(), 16).unwrap_or(0);
-        let o5 = u8::from_str_radix(fields.next().unwrap_or_default(), 16).unwrap_or(0);
-        let o6 = u8::from_str_radix(fields.next().unwrap_or_default(), 16).unwrap_or(0);
-        MacAddr(o1, o2, o3, o4, o5, o6)
+    /// Parses exactly 6 colon-separated pairs of ASCII hex digits in either case.
+    ///
+    /// Unlike [`FromStr`], this rejects signs and variable-width components.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ParseMacAddrError`] for a malformed component or wrong component count.
+    pub fn try_from_hex_format(s: &str) -> Result<Self, ParseMacAddrError> {
+        crate::parse::fixed(s).map(Self::from_octets)
     }
 
+    /// Parses fixed-width hex, returning [`Self::zero`] on any error.
+    ///
+    /// Use [`Self::try_from_hex_format`] to distinguish invalid input from a valid
+    /// all-zero address.
     #[inline]
-    pub fn is_broadcast(&self) -> bool {
+    pub fn from_hex_format(s: &str) -> Self {
+        Self::try_from_hex_format(s).unwrap_or_else(|_| Self::zero())
+    }
+
+    /// Tests whether all six octets are `ff`.
+    #[inline]
+    pub const fn is_broadcast(&self) -> bool {
         self.0 == 0xff
             && self.1 == 0xff
             && self.2 == 0xff
@@ -93,133 +83,68 @@ impl MacAddr {
             && self.5 == 0xff
     }
 
-    /// Returns `true` if the address is multicast.
+    /// Tests whether every octet is zero.
     #[inline]
-    pub fn is_multicast(&self) -> bool {
+    pub const fn is_zero(&self) -> bool {
+        self.0 | self.1 | self.2 | self.3 | self.4 | self.5 == 0
+    }
+
+    /// Tests the group bit (bit 0 of the first octet), including all-ones addresses.
+    #[inline]
+    pub const fn is_multicast(&self) -> bool {
         self.0 & 0x01 == 0x01
     }
 
-    /// Returns `true` if the address is unicast.
+    /// Tests whether the group bit is clear, including the all-zero address.
     #[inline]
-    pub fn is_unicast(&self) -> bool {
-        !self.is_multicast() && !self.is_broadcast()
+    pub const fn is_unicast(&self) -> bool {
+        !self.is_multicast()
     }
 
-    /// Returns `true` if the address is locally administered.
+    /// Tests the local bit (bit 1 of the first octet).
     #[inline]
-    pub fn is_locally_administered(&self) -> bool {
+    pub const fn is_locally_administered(&self) -> bool {
         self.0 & 0x02 == 0x02
     }
 
-    /// Returns `true` if the address is universally administered.
+    /// Tests whether the local bit is clear. This does not verify assignment.
     #[inline]
-    pub fn is_universal(&self) -> bool {
+    pub const fn is_universal(&self) -> bool {
         !self.is_locally_administered()
     }
 
-    /// Returns the OUI (first 3 octets).
+    /// Returns the first three octets without checking for an assigned OUI.
     #[inline]
-    pub fn oui(&self) -> [u8; 3] {
+    pub const fn oui(&self) -> [u8; 3] {
         [self.0, self.1, self.2]
     }
 }
 
 impl fmt::Display for MacAddr {
-    /// Lowercase hex with `:` separators.
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let _ = write!(
-            f,
-            "{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
-            self.0, self.1, self.2, self.3, self.4, self.5
-        );
-        Ok(())
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::LowerHex::fmt(self, f)
     }
 }
 
 impl fmt::LowerHex for MacAddr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
-            self.0, self.1, self.2, self.3, self.4, self.5
-        )
+        crate::format::write_hex(f, &self.octets(), false)
     }
 }
 
 impl fmt::UpperHex for MacAddr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
-            self.0, self.1, self.2, self.3, self.4, self.5
-        )
+        crate::format::write_hex(f, &self.octets(), true)
     }
 }
 
 impl FromStr for MacAddr {
     type Err = ParseMacAddrError;
 
-    fn from_str(s: &str) -> Result<MacAddr, ParseMacAddrError> {
-        let mut parts = [0u8; 6];
-        let mut i = 0;
-        for split in s.split(':') {
-            if i == 6 {
-                return Err(ParseMacAddrError::TooManyComponents);
-            }
-            match u8::from_str_radix(split, 16) {
-                Ok(b) if !split.is_empty() => parts[i] = b,
-                _ => return Err(ParseMacAddrError::InvalidComponent),
-            }
-            i += 1;
-        }
-        if i == 6 {
-            Ok(MacAddr(
-                parts[0], parts[1], parts[2], parts[3], parts[4], parts[5],
-            ))
-        } else {
-            Err(ParseMacAddrError::TooFewComponents)
-        }
-    }
-}
-
-#[cfg(feature = "serde")]
-impl Serialize for MacAddr {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        if serializer.is_human_readable() {
-            serializer.collect_str(self)
-        } else {
-            serializer.serialize_bytes(&[self.0, self.1, self.2, self.3, self.4, self.5])
-        }
-    }
-}
-
-#[cfg(feature = "serde")]
-impl<'de> Deserialize<'de> for MacAddr {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct MacAddrVisitor;
-        impl<'de> de::Visitor<'de> for MacAddrVisitor {
-            type Value = MacAddr;
-
-            fn visit_str<E: de::Error>(self, value: &str) -> Result<MacAddr, E> {
-                value.parse().map_err(E::custom)
-            }
-            fn visit_bytes<E: de::Error>(self, v: &[u8]) -> Result<MacAddr, E> {
-                if v.len() == 6 {
-                    Ok(MacAddr::new(v[0], v[1], v[2], v[3], v[4], v[5]))
-                } else {
-                    Err(E::invalid_length(v.len(), &self))
-                }
-            }
-            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-                f.write_str("either a string MAC address or 6-byte array")
-            }
-        }
-
-        if deserializer.is_human_readable() {
-            deserializer.deserialize_str(MacAddrVisitor)
-        } else {
-            deserializer.deserialize_bytes(MacAddrVisitor)
-        }
+    /// Parses colon-separated hexadecimal octets, allowing variable widths
+    /// and an optional leading `+` per octet.
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        crate::parse::numeric(s).map(Self::from_octets)
     }
 }
 
@@ -242,20 +167,18 @@ impl TryFrom<&[u8]> for MacAddr {
 
     #[inline]
     fn try_from(s: &[u8]) -> Result<Self, Self::Error> {
-        if s.len() == 6 {
-            Ok(MacAddr::new(s[0], s[1], s[2], s[3], s[4], s[5]))
-        } else {
-            Err(())
-        }
+        <[u8; 6]>::try_from(s)
+            .map(Self::from_octets)
+            .map_err(|_| ())
     }
 }
 
 impl AsRef<[u8; 6]> for MacAddr {
-    /// # Safety
-    /// This is a plain `repr(Rust)` tuple struct of six `u8`s.
-    /// Reinterpreting its memory as `[u8; 6]` is layout-compatible for all stable Rust targets.
     #[inline]
     fn as_ref(&self) -> &[u8; 6] {
-        unsafe { &*(self as *const MacAddr as *const [u8; 6]) }
+        // SAFETY: repr(C) places the 6 initialized u8 fields in order without
+        // padding. The array has the same size and alignment (one-byte aligned).
+        // The shared borrow covers only self and retains its lifetime.
+        unsafe { &*core::ptr::from_ref(self).cast::<[u8; 6]>() }
     }
 }

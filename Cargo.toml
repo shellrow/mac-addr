@@ -1,6 +1,7 @@
 [package]
 name = "mac-addr"
-version = "0.3.0"
+version = "0.4.0"
+rust-version = "1.85"
 edition = "2024"
 authors = ["shellrow <shellrow@foctal.com>"]
 description = "Lightweight, no_std compatible MAC address library"
@@ -11,7 +12,7 @@ categories = ["network-programming", "no-std", "data-structures"]
 license = "MIT"
 
 [dependencies]
-serde = { version = "1", default-features = false, features = ["derive"], optional = true }
+serde = { version = "1", default-features = false, optional = true }
 
 [dev-dependencies]
 serde = { version = "1", features = ["derive"] }

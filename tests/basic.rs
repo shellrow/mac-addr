@@ -82,13 +82,16 @@ fn from_hex_format() {
         MacAddr::from_hex_format("00:11:22:33:44:55").octets(),
         [0x00, 0x11, 0x22, 0x33, 0x44, 0x55]
     );
-    // Wrong length -> zero
-    assert_eq!(MacAddr::from_hex_format("00:11").octets(), [0; 6]);
-    // Invalid hex -> zero
-    assert_eq!(
-        MacAddr::from_hex_format("00:ZZ:22:33:44:55").octets().len(),
-        6
-    );
+    for input in [
+        "00:11",
+        "00:ZZ:22:33:44:55",
+        "01:02:03:04:5:6:7",
+        "+1:02:03:04:05:06",
+        "000:1:22:33:44:55",
+        "é:11:22:33:44:55",
+    ] {
+        assert_eq!(MacAddr::from_hex_format(input), MacAddr::zero(), "{input}");
+    }
 }
 
 #[test]
