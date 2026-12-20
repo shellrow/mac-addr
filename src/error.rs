@@ -1,13 +1,13 @@
 use core::fmt;
 
-/// Error returned when parsing a MAC address with [`core::str::FromStr`].
+/// Error returned when parsing a MAC address.
 #[derive(Copy, Debug, PartialEq, Eq, Clone)]
 pub enum ParseMacAddrError {
-    /// Input contained more than 6 components.
+    /// Input contained more components than the address requires.
     TooManyComponents,
-    /// Input contained fewer than 6 components.
+    /// Input contained fewer components than the address requires.
     TooFewComponents,
-    /// A component was invalid hex or empty.
+    /// A component was empty, out of range, or invalid for the selected format.
     InvalidComponent,
 }
 
@@ -22,5 +22,4 @@ impl fmt::Display for ParseMacAddrError {
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for ParseMacAddrError {}
+impl core::error::Error for ParseMacAddrError {}
