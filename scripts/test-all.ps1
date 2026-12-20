@@ -1,36 +1,23 @@
 #!/usr/bin/env pwsh
-# PowerShell 7+ recommended
-
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-function Run-Pair {
-    param(
-        [string[]]$CargoArgs = @()
-    )
+function Invoke-CargoPair {
+    param([string[]]$CargoArgs = @())
 
-    Write-Host ""
-    Write-Host "=== cargo build $($CargoArgs -join ' ') ===" -ForegroundColor Cyan
+    Write-Host "=== cargo build and test $($CargoArgs -join ' ') ==="
     cargo build @CargoArgs
-
-    Write-Host "=== cargo test  $($CargoArgs -join ' ') ===" -ForegroundColor Yellow
-    cargo test  @CargoArgs
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    cargo test @CargoArgs
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
-# 1) default (std)
-Run-Pair @()
+Invoke-CargoPair -CargoArgs @('--no-default-features')
+foreach ($features in 'alloc', 'serde', 'alloc,serde') {
+    Invoke-CargoPair -CargoArgs @('--no-default-features', '--features', $features)
+}
 
-# 2) no_std
-Run-Pair @('--no-default-features')
-
-# 3) alloc only
-Run-Pair @('--no-default-features', '--features', 'alloc')
-
-# 4) serde only
-Run-Pair @('--no-default-features', '--features', 'serde')
-
-# 5) alloc + serde
-Run-Pair @('--no-default-features', '--features', 'alloc,serde')
-
-# 6) all features
-Run-Pair @('--all-features')
+Invoke-CargoPair
+Invoke-CargoPair -CargoArgs @('--features', 'alloc')
+Invoke-CargoPair -CargoArgs @('--features', 'serde')
+Invoke-CargoPair -CargoArgs @('--all-features')
