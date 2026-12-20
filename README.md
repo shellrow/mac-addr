@@ -1,48 +1,43 @@
-[crates-badge]: https://img.shields.io/crates/v/mac-addr.svg
-[crates-url]: https://crates.io/crates/mac-addr
-[license-badge]: https://img.shields.io/crates/l/mac-addr.svg
-[license-url]: https://github.com/shellrow/mac-addr/blob/main/LICENSE
-[doc-url]: https://docs.rs/mac-addr/latest/mac-addr
+# mac-addr [![Crates.io](https://img.shields.io/crates/v/mac-addr.svg)](https://crates.io/crates/mac-addr) [![License](https://img.shields.io/crates/l/mac-addr.svg)](LICENSE)
 
-# mac-addr [![Crates.io][crates-badge]][crates-url] [![License][license-badge]][license-url]
-Lightweight, dependency-free, `no_std` compatible **MAC address** library  
-supporting both **EUI-48** (`MacAddr`) and **EUI-64** (`MacAddr8`).
+Lightweight EUI-48 (`MacAddr`) and EUI-64 (`MacAddr8`) types for Rust 1.85+.
+Both work in `no_std` and have no dependencies by default.
 
-## Overview
-It’s designed for portability and low-level use:
-- **no_std** compatible  
-- Optional `alloc` for string formatting  
-- Optional `serde` support for serialization and deserialization  
-- Small, efficient, and FFI-safe
+[API documentation](https://docs.rs/mac-addr/latest/mac_addr/)
 
-## Usage
-Add `mac-addr` to your dependencies  
-```toml:Cargo.toml
+```toml
 [dependencies]
-mac-addr = "0.3"
+mac-addr = "0.4"
 ```
-
-## Example
 
 ```rust
 use mac_addr::{MacAddr, MacAddr8};
 
-let mac6: MacAddr = "00:25:96:12:34:56".parse().unwrap();
-assert_eq!(mac6.to_string(), "00:25:96:12:34:56");
+let mac = MacAddr::try_from_hex_format("02:00:00:00:00:AB").unwrap();
+assert_eq!(mac.to_string(), "02:00:00:00:00:ab");
+assert_eq!(mac.octets(), [2, 0, 0, 0, 0, 0xab]);
 
-// Convert EUI-48 -> EUI-64
-let mac8 = MacAddr8::from_eui48(mac6);
-assert_eq!(mac8.to_string(), "00:25:96:ff:fe:12:34:56");
-
-// And back
-assert_eq!(mac8.to_eui48().unwrap(), mac6);
+let wide = MacAddr8::from_eui48(mac);
+assert_eq!(wide.to_eui48(), Some(mac));
 ```
 
-For more details, see [doc][doc-url].  
+Use `try_from_hex_format` for exactly two hex digits per octet.
+`str::parse` also accepts variable widths and a leading `+` per octet.
 
 ## Features
-| Feature | Default | Description |
-|----------|----------|-------------|
-| `std` | ✅ | Use Rust standard library |
-| `alloc` | ⬜ | Enable heap allocation for `MacAddr::address()` |
-| `serde` | ⬜ | Add `serde::Serialize` / `Deserialize` implementations |
+
+For `no_std`, set `default-features = false`. Parsing and formatting with
+`Display`, `LowerHex` and `UpperHex` require no allocation.
+
+| Feature | Effect |
+| --- | --- |
+| `std` (default) | Enables the standard library and `address()` on both types. |
+| `alloc` | Enables `address()` without `std`. |
+| `serde` | Uses lowercase colon-separated text for human-readable formats and bytes for binary formats. |
+
+## Upgrading from 0.3
+
+- `MacAddr::from_hex_format` now returns the all-zero address for **any** malformed input. Use `try_from_hex_format` to distinguish errors from a valid zero address.
+- `Display` now propagates writer errors. The text, byte layout, `FromStr` grammar and Serde formats are unchanged.
+- Enable Serde's `derive` feature directly if you use its derive macros.
+- Align dependencies that exchange these types on 0.4. To cross versions explicitly, use `MacAddr::from_octets(old.octets())`.
